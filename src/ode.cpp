@@ -65,7 +65,7 @@ void finalize_colmajor(const Array<f64>& rows_buf, usize m, usize d, Array<f64>&
     }
 
     const usize d = y.size();
-    const f64 df = static_cast<f64>(d);
+    const f64 df = as<f64>(d);
     const f64 span_len = abs(tf - t0);
 
     f64 d0 = 0.0;
@@ -242,7 +242,7 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
     const f64 t0 = tspan[0];
     const f64 tf = tspan[nspan - 1];
     const usize d = y0.size();
-    const f64 df = static_cast<f64>(d);
+    const f64 df = as<f64>(d);
 
     Array<f64> y(alloc);
     y.resize(d);
@@ -282,7 +282,7 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
 
     const bool emit_at_tspan = (nspan > 2);
     const i32 req_refine = (opts.refine > 0) ? opts.refine : 4;
-    const i32 refine = emit_at_tspan ? 1 : max(static_cast<i32>(1), req_refine);
+    const i32 refine = emit_at_tspan ? 1 : max(as<i32>(1), req_refine);
     usize next_span_idx = 1;
 
     f64 t = t0;
@@ -399,7 +399,7 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
                 }
             } else if (refine > 1) {
                 for (i32 r = 1; r < refine; ++r) {
-                    const f64 theta = static_cast<f64>(r) / static_cast<f64>(refine);
+                    const f64 theta = as<f64>(r) / as<f64>(refine);
                     dp5::dense_eval(theta, dir, trial_h, ArrayRef<f64>(y.data(), d), ArrayRef<f64>(k1.data(), d),
                                     ArrayRef<f64>(k3.data(), d), ArrayRef<f64>(k4.data(), d),
                                     ArrayRef<f64>(k5.data(), d), ArrayRef<f64>(k6.data(), d),
@@ -466,7 +466,7 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
     const f64 t0 = tspan[0];
     const f64 tf = tspan[nspan - 1];
     const usize d = y0.size();
-    const f64 df = static_cast<f64>(d);
+    const f64 df = as<f64>(d);
 
     Array<f64> y(alloc);
     y.resize(d);
@@ -503,7 +503,7 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
 
     const bool emit_at_tspan = (nspan > 2);
     const i32 req_refine = (opts.refine > 0) ? opts.refine : 1;
-    const i32 refine = emit_at_tspan ? 1 : max(static_cast<i32>(1), req_refine);
+    const i32 refine = emit_at_tspan ? 1 : max(as<i32>(1), req_refine);
     usize next_span_idx = 1;
 
     f64 t = t0;
@@ -586,7 +586,7 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
                 }
             } else if (refine > 1) {
                 for (i32 r = 1; r < refine; ++r) {
-                    const f64 theta = static_cast<f64>(r) / static_cast<f64>(refine);
+                    const f64 theta = as<f64>(r) / as<f64>(refine);
                     bs23::hermite_interp(theta, dir, trial_h, ArrayRef<f64>(y.data(), d),
                                          ArrayRef<f64>(y_new.data(), d), ArrayRef<f64>(k1.data(), d),
                                          ArrayRef<f64>(k4.data(), d), MutArrayRef<f64>(yint.data(), d));

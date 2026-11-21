@@ -57,7 +57,7 @@ void test_harmonic_oscillator_tspan() {
 
     keel::f64 tspan[21];
     for (keel::usize i = 0; i < 21; ++i) {
-        tspan[i] = static_cast<keel::f64>(i) * (keel::kPi / 10.0);
+        tspan[i] = keel::as<keel::f64>(i) * (keel::kPi / 10.0);
     }
     const keel::f64 y0[2] = {1.0, 0.0};
     const keel::f64 atol[2] = {1e-10, 1e-10};
