@@ -1,22 +1,21 @@
 #include <keel/ode.h>
-
-#include <cmath>
-#include <cstdio>
+#include <keel/format.h>
+#include <keel/math.h>
 
 namespace {
 
-int g_failures = 0;
+keel::i32 g_failures = 0;
 
 void check(bool cond, const char* msg) {
     if (!cond) {
-        std::fprintf(stderr, "FAIL: %s\n", msg);
+        keel::eprintln("FAIL: {}", msg);
         ++g_failures;
     }
 }
 
 void check_near(keel::f64 got, keel::f64 expected, keel::f64 tol, const char* msg) {
-    if (std::fabs(got - expected) > tol || std::isnan(got)) {
-        std::fprintf(stderr, "FAIL: %s (got %.15g, expected %.15g, tol %.3g)\n", msg, got, expected, tol);
+    if (keel::abs(got - expected) > tol || keel::is_nan(got)) {
+        keel::eprintln("FAIL: {} (got {}, expected {}, tol {})", msg, got, expected, tol);
         ++g_failures;
     }
 }
@@ -39,12 +38,12 @@ void test_exponential_decay() {
     check(s45.ok(), "ode45 exp ok");
     check(s45.num_points() > 2, "ode45 exp has points");
     check_near(s45.t[s45.num_points() - 1], 3.0, 1e-14, "ode45 exp tf");
-    check_near(s45.at(s45.num_points() - 1, 0), std::exp(-6.0), 1e-7, "ode45 exp end value");
+    check_near(s45.at(s45.num_points() - 1, 0), keel::exp(-6.0), 1e-7, "ode45 exp end value");
 
     auto s23 = keel::ode::ode23(rhs, tspan, y0, opts);
     check(s23.ok(), "ode23 exp ok");
     check_near(s23.t[s23.num_points() - 1], 3.0, 1e-14, "ode23 exp tf");
-    check_near(s23.at(s23.num_points() - 1, 0), std::exp(-6.0), 1e-6, "ode23 exp end value");
+    check_near(s23.at(s23.num_points() - 1, 0), keel::exp(-6.0), 1e-6, "ode23 exp end value");
 }
 
 void test_harmonic_oscillator_tspan() {
@@ -71,8 +70,8 @@ void test_harmonic_oscillator_tspan() {
     check(s45.dim == 2, "ode45 dim == 2");
     for (keel::usize i = 0; i < 21; ++i) {
         check_near(s45.t[i], tspan[i], 1e-14, "ode45 harmonic t");
-        check_near(s45.at(i, 0), std::cos(tspan[i]), 1e-6, "ode45 harmonic cos");
-        check_near(s45.at(i, 1), -std::sin(tspan[i]), 1e-6, "ode45 harmonic -sin");
+        check_near(s45.at(i, 0), keel::cos(tspan[i]), 1e-6, "ode45 harmonic cos");
+        check_near(s45.at(i, 1), -keel::sin(tspan[i]), 1e-6, "ode45 harmonic -sin");
     }
 
     auto s23 = keel::ode::ode23(rhs, tspan, y0, opts);
@@ -80,8 +79,8 @@ void test_harmonic_oscillator_tspan() {
     check(s23.num_points() == 21, "ode23 explicit tspan length");
     for (keel::usize i = 0; i < 21; ++i) {
         check_near(s23.t[i], tspan[i], 1e-14, "ode23 harmonic t");
-        check_near(s23.at(i, 0), std::cos(tspan[i]), 1e-5, "ode23 harmonic cos");
-        check_near(s23.at(i, 1), -std::sin(tspan[i]), 1e-5, "ode23 harmonic -sin");
+        check_near(s23.at(i, 0), keel::cos(tspan[i]), 1e-5, "ode23 harmonic cos");
+        check_near(s23.at(i, 1), -keel::sin(tspan[i]), 1e-5, "ode23 harmonic -sin");
     }
 }
 
@@ -92,7 +91,7 @@ void test_backward_and_refine() {
     };
 
     const keel::f64 tspan[2] = {2.0, 0.0};
-    const keel::f64 y0[1] = {std::exp(2.0)};
+    const keel::f64 y0[1] = {keel::exp(2.0)};
     keel::ode::Options opts;
     opts.rel_tol = 1e-7;
     opts.refine = 1;
@@ -155,9 +154,9 @@ int main() {
     test_backward_and_refine();
     test_errors();
     if (g_failures == 0) {
-        std::printf("ALL keel::ode TESTS PASSED\n");
+        keel::println("ALL keel::ode TESTS PASSED");
         return 0;
     }
-    std::fprintf(stderr, "%d FAILURE(S)\n", g_failures);
+    keel::eprintln("{} FAILURE(S)", g_failures);
     return 1;
 }
