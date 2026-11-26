@@ -18,6 +18,9 @@ namespace {
     if (rhs.empty()) return Status::InvalidRhs;
     const usize nspan = tspan.size();
     if (nspan < 2) return Status::InvalidTspan;
+    for (usize i = 0; i < nspan; ++i) {
+        if (!is_finite(tspan[i])) return Status::InvalidTspan;
+    }
     const f64 t0 = tspan[0];
     const f64 tf = tspan[nspan - 1];
     if (t0 == tf) return Status::DegenerateTspan;
@@ -27,8 +30,17 @@ namespace {
     }
     const usize d = y0.size();
     if (d == 0) return Status::EmptyState;
+    for (usize i = 0; i < d; ++i) {
+        if (!is_finite(y0[i])) return Status::EmptyState;
+    }
+    if (!is_finite(opts.rel_tol) || !(opts.rel_tol > 0.0)) return Status::InvalidAbsTol;
+    if (is_nan(opts.max_step) || !(opts.max_step > 0.0)) return Status::InvalidAbsTol;
+    if (!is_finite(opts.initial_step) || opts.initial_step < 0.0) return Status::InvalidAbsTol;
     if (!opts.abs_tol.empty() && opts.abs_tol.size() != 1 && opts.abs_tol.size() != d) {
         return Status::InvalidAbsTol;
+    }
+    for (usize i = 0; i < opts.abs_tol.size(); ++i) {
+        if (!is_finite(opts.abs_tol[i]) || !(opts.abs_tol[i] > 0.0)) return Status::InvalidAbsTol;
     }
     out_dir = dir;
     return Status::Ok;
@@ -79,8 +91,9 @@ void finalize_colmajor(const Array<f64>& rows_buf, usize m, usize d, Array<f64>&
     }
     d0 = sqrt(d0 / df);
     d1 = sqrt(d1 / df);
-    f64 h0 = (d0 < 1e-5 || d1 < 1e-5) ? 1e-6 : (0.01 * d0 / d1);
+    f64 h0 = (!is_finite(d0) || !is_finite(d1) || d0 < 1e-5 || d1 < 1e-5) ? 1e-6 : (0.01 * d0 / d1);
     h0 = min(h0, span_len);
+    if (!(h0 > 0.0) || !is_finite(h0)) h0 = max(1e-6, span_len * 1e-3);
 
     for (usize i = 0; i < d; ++i) {
         y1[i] = y[i] + dir * h0 * k1[i];
@@ -99,11 +112,11 @@ void finalize_colmajor(const Array<f64>& rows_buf, usize m, usize d, Array<f64>&
     d2 = sqrt(d2 / df) / h0;
 
     const f64 max_d12 = max(d1, d2);
-    const f64 h1 = (max_d12 < 1e-15) ? max(1e-6, h0 * 1e-3) : pow(0.01 / max_d12, order_exp);
+    const f64 h1 = (!is_finite(max_d12) || max_d12 < 1e-15) ? max(1e-6, h0 * 1e-3) : pow(0.01 / max_d12, order_exp);
 
     h = min(min(100.0 * h0, h1), min(opts.max_step, span_len));
-    if (!(h > 0.0)) {
-        h = max(1e-6, span_len * 1e-3);
+    if (!(h > 0.0) || !is_finite(h)) {
+        h = min(span_len, max(1e-6, span_len * 1e-3));
     }
     out_h = h;
     return true;
@@ -296,7 +309,8 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
         const f64 dist_to_end = (tf - t) * dir;
         f64 trial_h = min(h, dist_to_end);
         trial_h = min(trial_h, opts.max_step);
-        const f64 dh = dir * trial_h;
+        const bool hitting_end = (trial_h == dist_to_end);
+        const f64 dh = hitting_end ? (tf - t) : (dir * trial_h);
 
         // k2
         for (usize i = 0; i < d; ++i) {
@@ -373,18 +387,18 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
         }
         err_norm = sqrt(err_norm / df);
 
-        if (err_norm <= 1.0) {
+        if (is_finite(err_norm) && err_norm <= 1.0) {
             ++sol.num_steps;
             const f64 t_old = t;
-            const f64 t_new = t + dh;
+            const f64 t_new = hitting_end ? tf : (t + dh);
 
             if (emit_at_tspan) {
                 while (next_span_idx < nspan) {
                     const f64 tt = tspan[next_span_idx];
                     const f64 theta = (tt - t_old) / dh;
-                    if (theta > 1.0 + 1e-12) break;
+                    if (!hitting_end && theta > 1.0 + 1e-12) break;
                     const f64 clamped = max(0.0, min(1.0, theta));
-                    if (abs(clamped - 1.0) < 1e-15) {
+                    if (abs(clamped - 1.0) < 1e-15 || (hitting_end && next_span_idx + 1 == nspan)) {
                         sol.t.push_back(tt);
                         append_row(y_rows, ArrayRef<f64>(y_new.data(), d));
                     } else {
@@ -425,21 +439,21 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
         } else {
             ++sol.num_failed_steps;
             ++failed_in_a_row;
-            f64 fac = 0.9 * pow(1.0 / err_norm, 1.0 / 5.0);
-            fac = max(0.1, fac);
+            f64 fac = is_finite(err_norm) ? (0.9 * pow(1.0 / err_norm, 1.0 / 5.0)) : 0.1;
+            fac = max(0.1, min(0.5, fac));
             h = trial_h * fac;
             if (failed_in_a_row > max_fail) {
                 sol.status = Status::TooManyFailures;
                 return sol;
             }
-            if (h < abs(t) * 1e-15) {
+            if ((t + dir * h) == t || h <= max(1e-300, abs(t) * 1e-15)) {
                 sol.status = Status::StepUnderflow;
                 return sol;
             }
         }
     }
 
-    if (step_count >= max_steps) {
+    if (dir > 0.0 ? (t < tf) : (t > tf)) {
         sol.status = Status::TooManySteps;
         return sol;
     }
@@ -517,7 +531,8 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
         const f64 dist_to_end = (tf - t) * dir;
         f64 trial_h = min(h, dist_to_end);
         trial_h = min(trial_h, opts.max_step);
-        const f64 dh = dir * trial_h;
+        const bool hitting_end = (trial_h == dist_to_end);
+        const f64 dh = hitting_end ? (tf - t) : (dir * trial_h);
 
         // k2
         for (usize i = 0; i < d; ++i) {
@@ -561,18 +576,18 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
         }
         err_norm = sqrt(err_norm / df);
 
-        if (err_norm <= 1.0) {
+        if (is_finite(err_norm) && err_norm <= 1.0) {
             ++sol.num_steps;
             const f64 t_old = t;
-            const f64 t_new = t + dh;
+            const f64 t_new = hitting_end ? tf : (t + dh);
 
             if (emit_at_tspan) {
                 while (next_span_idx < nspan) {
                     const f64 tt = tspan[next_span_idx];
                     const f64 theta = (tt - t_old) / dh;
-                    if (theta > 1.0 + 1e-12) break;
+                    if (!hitting_end && theta > 1.0 + 1e-12) break;
                     const f64 clamped = max(0.0, min(1.0, theta));
-                    if (abs(clamped - 1.0) < 1e-15) {
+                    if (abs(clamped - 1.0) < 1e-15 || (hitting_end && next_span_idx + 1 == nspan)) {
                         sol.t.push_back(tt);
                         append_row(y_rows, ArrayRef<f64>(y_new.data(), d));
                     } else {
@@ -611,21 +626,21 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
         } else {
             ++sol.num_failed_steps;
             ++failed_in_a_row;
-            f64 fac = 0.9 * pow(1.0 / err_norm, 1.0 / 3.0);
-            fac = max(0.1, fac);
+            f64 fac = is_finite(err_norm) ? (0.9 * pow(1.0 / err_norm, 1.0 / 3.0)) : 0.1;
+            fac = max(0.1, min(0.5, fac));
             h = trial_h * fac;
             if (failed_in_a_row > max_fail) {
                 sol.status = Status::TooManyFailures;
                 return sol;
             }
-            if (h < abs(t) * 1e-15) {
+            if ((t + dir * h) == t || h <= max(1e-300, abs(t) * 1e-15)) {
                 sol.status = Status::StepUnderflow;
                 return sol;
             }
         }
     }
 
-    if (step_count >= max_steps) {
+    if (dir > 0.0 ? (t < tf) : (t > tf)) {
         sol.status = Status::TooManySteps;
         return sol;
     }

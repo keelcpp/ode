@@ -12,6 +12,7 @@ Zero-STL C++20 explicit adaptive Runge-Kutta ODE solvers built on [`keel`](https
 - Scalar or per-component `abs_tol`, `rel_tol`, `max_step`, `initial_step`
 - Non-owning `keel::FunctionRef` RHS callback — works cleanly with `-fno-exceptions -fno-rtti`
 - Zero STL headers in public headers and implementation
+- Differential reference test suite (`tests/verify_reference.py`) validated against SciPy (`DOP853`) and MATLAB (`ode45`)
 
 ## Usage
 
