@@ -1,5 +1,7 @@
 #include "keel/ode.h"
 
+#include "keel/arena.h"
+
 namespace keel::ode {
 
 namespace {
@@ -13,37 +15,39 @@ namespace {
     return (abs_tol.size() == 1) ? abs_tol[0] : abs_tol[i];
 }
 
-[[nodiscard]] Status validate_inputs(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& opts,
-                                     f64& out_dir) noexcept {
-    if (rhs.empty()) return Status::InvalidRhs;
+Error validate_inputs(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& opts,
+                      f64& out_dir) noexcept {
+    if (rhs.empty()) return ErrorCode::InvalidArgument;
     const usize nspan = tspan.size();
-    if (nspan < 2) return Status::InvalidTspan;
+    if (nspan < 2) return ErrorCode::InvalidArgument;
     for (usize i = 0; i < nspan; ++i) {
-        if (!is_finite(tspan[i])) return Status::InvalidTspan;
+        if (!is_finite(tspan[i])) return ErrorCode::InvalidArgument;
     }
     const f64 t0 = tspan[0];
     const f64 tf = tspan[nspan - 1];
-    if (t0 == tf) return Status::DegenerateTspan;
+    if (t0 == tf) return ErrorCode::InvalidArgument;
     const f64 dir = (tf > t0) ? 1.0 : -1.0;
     for (usize i = 1; i < nspan; ++i) {
-        if ((tspan[i] - tspan[i - 1]) * dir <= 0.0) return Status::NonMonotonicTspan;
+        if ((tspan[i] - tspan[i - 1]) * dir <= 0.0) return ErrorCode::InvalidArgument;
     }
     const usize d = y0.size();
-    if (d == 0) return Status::EmptyState;
+    if (d == 0) return ErrorCode::InvalidArgument;
     for (usize i = 0; i < d; ++i) {
-        if (!is_finite(y0[i])) return Status::EmptyState;
+        if (!is_finite(y0[i])) return ErrorCode::InvalidArgument;
     }
-    if (!is_finite(opts.rel_tol) || !(opts.rel_tol > 0.0)) return Status::InvalidAbsTol;
-    if (is_nan(opts.max_step) || !(opts.max_step > 0.0)) return Status::InvalidAbsTol;
-    if (!is_finite(opts.initial_step) || opts.initial_step < 0.0) return Status::InvalidAbsTol;
+    if (!is_finite(opts.rel_tol) || !(opts.rel_tol > 0.0)) return ErrorCode::InvalidArgument;
+    if (is_nan(opts.max_step) || !(opts.max_step > 0.0)) return ErrorCode::InvalidArgument;
+    if (!is_finite(opts.initial_step) || opts.initial_step < 0.0) return ErrorCode::InvalidArgument;
     if (!opts.abs_tol.empty() && opts.abs_tol.size() != 1 && opts.abs_tol.size() != d) {
-        return Status::InvalidAbsTol;
+        return ErrorCode::InvalidArgument;
     }
     for (usize i = 0; i < opts.abs_tol.size(); ++i) {
-        if (!is_finite(opts.abs_tol[i]) || !(opts.abs_tol[i] > 0.0)) return Status::InvalidAbsTol;
+        if (!is_finite(opts.abs_tol[i]) || !(opts.abs_tol[i] > 0.0)) {
+            return ErrorCode::InvalidArgument;
+        }
     }
     out_dir = dir;
-    return Status::Ok;
+    return Error::ok();
 }
 
 void append_row(Array<f64>& rows_buf, ArrayRef<f64> row) {
@@ -66,10 +70,10 @@ void finalize_colmajor(const Array<f64>& rows_buf, usize m, usize d, Array<f64>&
 }
 
 // Hairer-Norsett-Wanner Vol I, Eq. (4.14) automatic initial step size.
-// `order_exp` is 1/5 for DOPRI5 (ode45) and 1/3 for BS23 (ode23).
-[[nodiscard]] bool compute_initial_step(RhsFn rhs, f64 t0, f64 tf, f64 dir, ArrayRef<f64> y, ArrayRef<f64> k1,
-                                        const Options& opts, f64 order_exp, Array<f64>& y1, Array<f64>& k2_trial,
-                                        usize& num_fevals, f64& out_h) {
+[[nodiscard]] bool compute_initial_step(RhsFn rhs, f64 t0, f64 tf, f64 dir, ArrayRef<f64> y,
+                                        ArrayRef<f64> k1, const Options& opts, f64 order_exp,
+                                        Array<f64>& y1, Array<f64>& k2_trial, usize& num_fevals,
+                                        f64& out_h) {
     f64 h = opts.initial_step;
     if (h > 0.0) {
         out_h = h;
@@ -112,7 +116,8 @@ void finalize_colmajor(const Array<f64>& rows_buf, usize m, usize d, Array<f64>&
     d2 = sqrt(d2 / df) / h0;
 
     const f64 max_d12 = max(d1, d2);
-    const f64 h1 = (!is_finite(max_d12) || max_d12 < 1e-15) ? max(1e-6, h0 * 1e-3) : pow(0.01 / max_d12, order_exp);
+    const f64 h1 =
+        (!is_finite(max_d12) || max_d12 < 1e-15) ? max(1e-6, h0 * 1e-3) : pow(0.01 / max_d12, order_exp);
 
     h = min(min(100.0 * h0, h1), min(opts.max_step, span_len));
     if (!(h > 0.0) || !is_finite(h)) {
@@ -185,13 +190,15 @@ struct DenseCoeffs {
     return c;
 }
 
-void dense_eval(f64 theta, f64 dir, f64 h, ArrayRef<f64> y_n, ArrayRef<f64> k1, ArrayRef<f64> k3, ArrayRef<f64> k4,
-                ArrayRef<f64> k5, ArrayRef<f64> k6, ArrayRef<f64> k7, MutArrayRef<f64> out) noexcept {
+void dense_eval(f64 theta, f64 dir, f64 h, ArrayRef<f64> y_n, ArrayRef<f64> k1, ArrayRef<f64> k3,
+                ArrayRef<f64> k4, ArrayRef<f64> k5, ArrayRef<f64> k6, ArrayRef<f64> k7,
+                MutArrayRef<f64> out) noexcept {
     const DenseCoeffs c = dense_coeffs(theta);
     const usize d = y_n.size();
     const f64 dh = dir * h;
     for (usize i = 0; i < d; ++i) {
-        out[i] = y_n[i] + dh * (c.b1 * k1[i] + c.b3 * k3[i] + c.b4 * k4[i] + c.b5 * k5[i] + c.b6 * k6[i] + c.b7 * k7[i]);
+        out[i] = y_n[i] + dh * (c.b1 * k1[i] + c.b3 * k3[i] + c.b4 * k4[i] + c.b5 * k5[i] +
+                                c.b6 * k6[i] + c.b7 * k7[i]);
     }
 }
 
@@ -214,13 +221,13 @@ constexpr f64 kB1 = 2.0 / 9.0;
 constexpr f64 kB2 = 1.0 / 3.0;
 constexpr f64 kB3 = 4.0 / 9.0;
 
-constexpr f64 kE1 = 2.0 / 9.0 - 7.0 / 24.0; // -5/72
-constexpr f64 kE2 = 1.0 / 3.0 - 1.0 / 4.0;  //  1/12
-constexpr f64 kE3 = 4.0 / 9.0 - 1.0 / 3.0;  //  1/9
-constexpr f64 kE4 = 0.0 - 1.0 / 8.0;        // -1/8
+constexpr f64 kE1 = 2.0 / 9.0 - 7.0 / 24.0;
+constexpr f64 kE2 = 1.0 / 3.0 - 1.0 / 4.0;
+constexpr f64 kE3 = 4.0 / 9.0 - 1.0 / 3.0;
+constexpr f64 kE4 = 0.0 - 1.0 / 8.0;
 
-void hermite_interp(f64 theta, f64 dir, f64 h, ArrayRef<f64> y_n, ArrayRef<f64> y_new, ArrayRef<f64> k1,
-                    ArrayRef<f64> k4, MutArrayRef<f64> out) noexcept {
+void hermite_interp(f64 theta, f64 dir, f64 h, ArrayRef<f64> y_n, ArrayRef<f64> y_new,
+                    ArrayRef<f64> k1, ArrayRef<f64> k4, MutArrayRef<f64> out) noexcept {
     const f64 one_m_t = 1.0 - theta;
     const f64 t_tm1 = theta * (theta - 1.0);
     const f64 one_m_2t = 1.0 - 2.0 * theta;
@@ -229,7 +236,8 @@ void hermite_interp(f64 theta, f64 dir, f64 h, ArrayRef<f64> y_n, ArrayRef<f64> 
     const usize d = y_n.size();
     for (usize i = 0; i < d; ++i) {
         const f64 dyi = y_new[i] - y_n[i];
-        out[i] = one_m_t * y_n[i] + theta * y_new[i] + t_tm1 * (one_m_2t * dyi + tm1 * dh * k1[i] + theta * dh * k4[i]);
+        out[i] = one_m_t * y_n[i] + theta * y_new[i] +
+                 t_tm1 * (one_m_2t * dyi + tm1 * dh * k1[i] + theta * dh * k4[i]);
     }
 }
 
@@ -241,15 +249,12 @@ void hermite_interp(f64 theta, f64 dir, f64 h, ArrayRef<f64> y_n, ArrayRef<f64> 
 // ode45 (Dormand-Prince 5(4))
 // ============================================================================
 
-Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& opts, Allocator* alloc) {
-    Solution sol{Status::Ok, Array<f64>(alloc), Array<f64>(alloc), y0.size(), 0, 0, 0};
-
+Result<Solution> ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& opts,
+                       Allocator* alloc) {
     f64 dir = 1.0;
-    const Status st = validate_inputs(rhs, tspan, y0, opts, dir);
-    if (st != Status::Ok) {
-        sol.status = st;
-        return sol;
-    }
+    KEEL_TRY(validate_inputs(rhs, tspan, y0, opts, dir));
+
+    Solution sol{Array<f64>(alloc), Array<f64>(alloc), y0.size(), 0, 0, 0};
 
     const usize nspan = tspan.size();
     const f64 t0 = tspan[0];
@@ -257,37 +262,29 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
     const usize d = y0.size();
     const f64 df = as<f64>(d);
 
-    Array<f64> y(alloc);
-    y.resize(d);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* salloc = scratch.allocator();
+
+    Array<f64> y(d, salloc);
     for (usize i = 0; i < d; ++i) y[i] = y0[i];
 
-    Array<f64> k1(alloc), k2(alloc), k3(alloc), k4(alloc), k5(alloc), k6(alloc), k7(alloc);
-    Array<f64> ytmp(alloc), y_new(alloc), yint(alloc);
-    k1.resize(d);
-    k2.resize(d);
-    k3.resize(d);
-    k4.resize(d);
-    k5.resize(d);
-    k6.resize(d);
-    k7.resize(d);
-    ytmp.resize(d);
-    y_new.resize(d);
-    yint.resize(d);
+    Array<f64> k1(d, salloc), k2(d, salloc), k3(d, salloc), k4(d, salloc);
+    Array<f64> k5(d, salloc), k6(d, salloc), k7(d, salloc);
+    Array<f64> ytmp(d, salloc), y_new(d, salloc), yint(d, salloc);
 
     ++sol.num_fevals;
     if (!rhs(t0, ArrayRef<f64>(y.data(), d), MutArrayRef<f64>(k1.data(), d))) {
-        sol.status = Status::RhsError;
-        return sol;
+        return ErrorCode::Cancelled;
     }
 
     f64 h = 0.0;
-    if (!compute_initial_step(rhs, t0, tf, dir, ArrayRef<f64>(y.data(), d), ArrayRef<f64>(k1.data(), d), opts,
-                              1.0 / 5.0, ytmp, k2, sol.num_fevals, h)) {
-        sol.status = Status::RhsError;
-        return sol;
+    if (!compute_initial_step(rhs, t0, tf, dir, ArrayRef<f64>(y.data(), d),
+                              ArrayRef<f64>(k1.data(), d), opts, 1.0 / 5.0, ytmp, k2,
+                              sol.num_fevals, h)) {
+        return ErrorCode::Cancelled;
     }
 
-    Array<f64> y_rows(alloc);
+    Array<f64> y_rows(salloc);
     sol.t.reserve(64);
     y_rows.reserve(64 * d);
     sol.t.push_back(t0);
@@ -300,7 +297,8 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
 
     f64 t = t0;
     const i32 max_steps = (opts.max_steps > 0) ? opts.max_steps : 100000;
-    const i32 max_fail = (opts.max_consecutive_failures > 0) ? opts.max_consecutive_failures : 10;
+    const i32 max_fail =
+        (opts.max_consecutive_failures > 0) ? opts.max_consecutive_failures : 10;
     i32 step_count = 0;
     i32 failed_in_a_row = 0;
 
@@ -312,76 +310,64 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
         const bool hitting_end = (trial_h == dist_to_end);
         const f64 dh = hitting_end ? (tf - t) : (dir * trial_h);
 
-        // k2
-        for (usize i = 0; i < d; ++i) {
-            ytmp[i] = y[i] + dh * (dp5::kA21 * k1[i]);
-        }
+        for (usize i = 0; i < d; ++i) ytmp[i] = y[i] + dh * (dp5::kA21 * k1[i]);
         ++sol.num_fevals;
         if (!rhs(t + dp5::kC2 * dh, ArrayRef<f64>(ytmp.data(), d), MutArrayRef<f64>(k2.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+            return ErrorCode::Cancelled;
         }
 
-        // k3
         for (usize i = 0; i < d; ++i) {
             ytmp[i] = y[i] + dh * (dp5::kA31 * k1[i] + dp5::kA32 * k2[i]);
         }
         ++sol.num_fevals;
         if (!rhs(t + dp5::kC3 * dh, ArrayRef<f64>(ytmp.data(), d), MutArrayRef<f64>(k3.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+            return ErrorCode::Cancelled;
         }
 
-        // k4
         for (usize i = 0; i < d; ++i) {
             ytmp[i] = y[i] + dh * (dp5::kA41 * k1[i] + dp5::kA42 * k2[i] + dp5::kA43 * k3[i]);
         }
         ++sol.num_fevals;
         if (!rhs(t + dp5::kC4 * dh, ArrayRef<f64>(ytmp.data(), d), MutArrayRef<f64>(k4.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+            return ErrorCode::Cancelled;
         }
 
-        // k5
         for (usize i = 0; i < d; ++i) {
-            ytmp[i] = y[i] + dh * (dp5::kA51 * k1[i] + dp5::kA52 * k2[i] + dp5::kA53 * k3[i] + dp5::kA54 * k4[i]);
+            ytmp[i] = y[i] +
+                      dh * (dp5::kA51 * k1[i] + dp5::kA52 * k2[i] + dp5::kA53 * k3[i] +
+                            dp5::kA54 * k4[i]);
         }
         ++sol.num_fevals;
         if (!rhs(t + dp5::kC5 * dh, ArrayRef<f64>(ytmp.data(), d), MutArrayRef<f64>(k5.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+            return ErrorCode::Cancelled;
         }
 
-        // k6
         for (usize i = 0; i < d; ++i) {
-            ytmp[i] = y[i] + dh * (dp5::kA61 * k1[i] + dp5::kA62 * k2[i] + dp5::kA63 * k3[i] + dp5::kA64 * k4[i] +
-                                   dp5::kA65 * k5[i]);
+            ytmp[i] = y[i] +
+                      dh * (dp5::kA61 * k1[i] + dp5::kA62 * k2[i] + dp5::kA63 * k3[i] +
+                            dp5::kA64 * k4[i] + dp5::kA65 * k5[i]);
         }
         ++sol.num_fevals;
         if (!rhs(t + dh, ArrayRef<f64>(ytmp.data(), d), MutArrayRef<f64>(k6.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+            return ErrorCode::Cancelled;
         }
 
-        // 5th-order solution
         for (usize i = 0; i < d; ++i) {
-            y_new[i] = y[i] + dh * (dp5::kB1 * k1[i] + dp5::kB3 * k3[i] + dp5::kB4 * k4[i] + dp5::kB5 * k5[i] +
-                                    dp5::kB6 * k6[i]);
+            y_new[i] = y[i] +
+                       dh * (dp5::kB1 * k1[i] + dp5::kB3 * k3[i] + dp5::kB4 * k4[i] +
+                             dp5::kB5 * k5[i] + dp5::kB6 * k6[i]);
         }
 
-        // k7 (FSAL)
         ++sol.num_fevals;
         if (!rhs(t + dh, ArrayRef<f64>(y_new.data(), d), MutArrayRef<f64>(k7.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+            return ErrorCode::Cancelled;
         }
 
-        // Error estimate
         f64 err_norm = 0.0;
         for (usize i = 0; i < d; ++i) {
             const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * max(abs(y[i]), abs(y_new[i]));
-            const f64 er = dh * (dp5::kE1 * k1[i] + dp5::kE3 * k3[i] + dp5::kE4 * k4[i] + dp5::kE5 * k5[i] +
-                                 dp5::kE6 * k6[i] + dp5::kE7 * k7[i]);
+            const f64 er = dh * (dp5::kE1 * k1[i] + dp5::kE3 * k3[i] + dp5::kE4 * k4[i] +
+                                 dp5::kE5 * k5[i] + dp5::kE6 * k6[i] + dp5::kE7 * k7[i]);
             const f64 r = er / sc;
             err_norm += r * r;
         }
@@ -398,14 +384,16 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
                     const f64 theta = (tt - t_old) / dh;
                     if (!hitting_end && theta > 1.0 + 1e-12) break;
                     const f64 clamped = max(0.0, min(1.0, theta));
-                    if (abs(clamped - 1.0) < 1e-15 || (hitting_end && next_span_idx + 1 == nspan)) {
+                    if (abs(clamped - 1.0) < 1e-15 ||
+                        (hitting_end && next_span_idx + 1 == nspan)) {
                         sol.t.push_back(tt);
                         append_row(y_rows, ArrayRef<f64>(y_new.data(), d));
                     } else {
-                        dp5::dense_eval(clamped, dir, trial_h, ArrayRef<f64>(y.data(), d), ArrayRef<f64>(k1.data(), d),
-                                        ArrayRef<f64>(k3.data(), d), ArrayRef<f64>(k4.data(), d),
-                                        ArrayRef<f64>(k5.data(), d), ArrayRef<f64>(k6.data(), d),
-                                        ArrayRef<f64>(k7.data(), d), MutArrayRef<f64>(yint.data(), d));
+                        dp5::dense_eval(clamped, dir, trial_h, ArrayRef<f64>(y.data(), d),
+                                        ArrayRef<f64>(k1.data(), d), ArrayRef<f64>(k3.data(), d),
+                                        ArrayRef<f64>(k4.data(), d), ArrayRef<f64>(k5.data(), d),
+                                        ArrayRef<f64>(k6.data(), d), ArrayRef<f64>(k7.data(), d),
+                                        MutArrayRef<f64>(yint.data(), d));
                         sol.t.push_back(tt);
                         append_row(y_rows, ArrayRef<f64>(yint.data(), d));
                     }
@@ -414,10 +402,11 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
             } else if (refine > 1) {
                 for (i32 r = 1; r < refine; ++r) {
                     const f64 theta = as<f64>(r) / as<f64>(refine);
-                    dp5::dense_eval(theta, dir, trial_h, ArrayRef<f64>(y.data(), d), ArrayRef<f64>(k1.data(), d),
-                                    ArrayRef<f64>(k3.data(), d), ArrayRef<f64>(k4.data(), d),
-                                    ArrayRef<f64>(k5.data(), d), ArrayRef<f64>(k6.data(), d),
-                                    ArrayRef<f64>(k7.data(), d), MutArrayRef<f64>(yint.data(), d));
+                    dp5::dense_eval(theta, dir, trial_h, ArrayRef<f64>(y.data(), d),
+                                    ArrayRef<f64>(k1.data(), d), ArrayRef<f64>(k3.data(), d),
+                                    ArrayRef<f64>(k4.data(), d), ArrayRef<f64>(k5.data(), d),
+                                    ArrayRef<f64>(k6.data(), d), ArrayRef<f64>(k7.data(), d),
+                                    MutArrayRef<f64>(yint.data(), d));
                     sol.t.push_back(t_old + dh * theta);
                     append_row(y_rows, ArrayRef<f64>(yint.data(), d));
                 }
@@ -430,7 +419,7 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
 
             t = t_new;
             swap(y, y_new);
-            swap(k1, k7); // FSAL
+            swap(k1, k7);
             failed_in_a_row = 0;
 
             f64 fac = (err_norm < 1e-300) ? 5.0 : (0.9 * pow(1.0 / err_norm, 1.0 / 5.0));
@@ -443,19 +432,16 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
             fac = max(0.1, min(0.5, fac));
             h = trial_h * fac;
             if (failed_in_a_row > max_fail) {
-                sol.status = Status::TooManyFailures;
-                return sol;
+                return ErrorCode::NotConverged;
             }
             if ((t + dir * h) == t || h <= max(1e-300, abs(t) * 1e-15)) {
-                sol.status = Status::StepUnderflow;
-                return sol;
+                return ErrorCode::NotConverged;
             }
         }
     }
 
     if (dir > 0.0 ? (t < tf) : (t > tf)) {
-        sol.status = Status::TooManySteps;
-        return sol;
+        return ErrorCode::NotConverged;
     }
 
     finalize_colmajor(y_rows, sol.t.size(), d, sol.y_colmajor);
@@ -466,15 +452,12 @@ Solution ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
 // ode23 (Bogacki-Shampine 3(2))
 // ============================================================================
 
-Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& opts, Allocator* alloc) {
-    Solution sol{Status::Ok, Array<f64>(alloc), Array<f64>(alloc), y0.size(), 0, 0, 0};
-
+Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& opts,
+                       Allocator* alloc) {
     f64 dir = 1.0;
-    const Status st = validate_inputs(rhs, tspan, y0, opts, dir);
-    if (st != Status::Ok) {
-        sol.status = st;
-        return sol;
-    }
+    KEEL_TRY(validate_inputs(rhs, tspan, y0, opts, dir));
+
+    Solution sol{Array<f64>(alloc), Array<f64>(alloc), y0.size(), 0, 0, 0};
 
     const usize nspan = tspan.size();
     const f64 t0 = tspan[0];
@@ -482,34 +465,28 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
     const usize d = y0.size();
     const f64 df = as<f64>(d);
 
-    Array<f64> y(alloc);
-    y.resize(d);
+    ArenaTemp scratch = get_scratch(alloc);
+    Allocator* salloc = scratch.allocator();
+
+    Array<f64> y(d, salloc);
     for (usize i = 0; i < d; ++i) y[i] = y0[i];
 
-    Array<f64> k1(alloc), k2(alloc), k3(alloc), k4(alloc);
-    Array<f64> ytmp(alloc), y_new(alloc), yint(alloc);
-    k1.resize(d);
-    k2.resize(d);
-    k3.resize(d);
-    k4.resize(d);
-    ytmp.resize(d);
-    y_new.resize(d);
-    yint.resize(d);
+    Array<f64> k1(d, salloc), k2(d, salloc), k3(d, salloc), k4(d, salloc);
+    Array<f64> ytmp(d, salloc), y_new(d, salloc), yint(d, salloc);
 
     ++sol.num_fevals;
     if (!rhs(t0, ArrayRef<f64>(y.data(), d), MutArrayRef<f64>(k1.data(), d))) {
-        sol.status = Status::RhsError;
-        return sol;
+        return ErrorCode::Cancelled;
     }
 
     f64 h = 0.0;
-    if (!compute_initial_step(rhs, t0, tf, dir, ArrayRef<f64>(y.data(), d), ArrayRef<f64>(k1.data(), d), opts,
-                              1.0 / 3.0, ytmp, k2, sol.num_fevals, h)) {
-        sol.status = Status::RhsError;
-        return sol;
+    if (!compute_initial_step(rhs, t0, tf, dir, ArrayRef<f64>(y.data(), d),
+                              ArrayRef<f64>(k1.data(), d), opts, 1.0 / 3.0, ytmp, k2,
+                              sol.num_fevals, h)) {
+        return ErrorCode::Cancelled;
     }
 
-    Array<f64> y_rows(alloc);
+    Array<f64> y_rows(salloc);
     sol.t.reserve(64);
     y_rows.reserve(64 * d);
     sol.t.push_back(t0);
@@ -522,7 +499,8 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
 
     f64 t = t0;
     const i32 max_steps = (opts.max_steps > 0) ? opts.max_steps : 100000;
-    const i32 max_fail = (opts.max_consecutive_failures > 0) ? opts.max_consecutive_failures : 10;
+    const i32 max_fail =
+        (opts.max_consecutive_failures > 0) ? opts.max_consecutive_failures : 10;
     i32 step_count = 0;
     i32 failed_in_a_row = 0;
 
@@ -534,43 +512,36 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
         const bool hitting_end = (trial_h == dist_to_end);
         const f64 dh = hitting_end ? (tf - t) : (dir * trial_h);
 
-        // k2
-        for (usize i = 0; i < d; ++i) {
-            ytmp[i] = y[i] + dh * (bs23::kA21 * k1[i]);
-        }
+        for (usize i = 0; i < d; ++i) ytmp[i] = y[i] + dh * (bs23::kA21 * k1[i]);
         ++sol.num_fevals;
-        if (!rhs(t + bs23::kC2 * dh, ArrayRef<f64>(ytmp.data(), d), MutArrayRef<f64>(k2.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+        if (!rhs(t + bs23::kC2 * dh, ArrayRef<f64>(ytmp.data(), d),
+                 MutArrayRef<f64>(k2.data(), d))) {
+            return ErrorCode::Cancelled;
         }
 
-        // k3
         for (usize i = 0; i < d; ++i) {
             ytmp[i] = y[i] + dh * (bs23::kA31 * k1[i] + bs23::kA32 * k2[i]);
         }
         ++sol.num_fevals;
-        if (!rhs(t + bs23::kC3 * dh, ArrayRef<f64>(ytmp.data(), d), MutArrayRef<f64>(k3.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+        if (!rhs(t + bs23::kC3 * dh, ArrayRef<f64>(ytmp.data(), d),
+                 MutArrayRef<f64>(k3.data(), d))) {
+            return ErrorCode::Cancelled;
         }
 
-        // 3rd-order solution
         for (usize i = 0; i < d; ++i) {
             y_new[i] = y[i] + dh * (bs23::kB1 * k1[i] + bs23::kB2 * k2[i] + bs23::kB3 * k3[i]);
         }
 
-        // k4 (FSAL)
         ++sol.num_fevals;
         if (!rhs(t + dh, ArrayRef<f64>(y_new.data(), d), MutArrayRef<f64>(k4.data(), d))) {
-            sol.status = Status::RhsError;
-            return sol;
+            return ErrorCode::Cancelled;
         }
 
-        // Error estimate
         f64 err_norm = 0.0;
         for (usize i = 0; i < d; ++i) {
             const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * max(abs(y[i]), abs(y_new[i]));
-            const f64 er = dh * (bs23::kE1 * k1[i] + bs23::kE2 * k2[i] + bs23::kE3 * k3[i] + bs23::kE4 * k4[i]);
+            const f64 er =
+                dh * (bs23::kE1 * k1[i] + bs23::kE2 * k2[i] + bs23::kE3 * k3[i] + bs23::kE4 * k4[i]);
             const f64 r = er / sc;
             err_norm += r * r;
         }
@@ -587,13 +558,16 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
                     const f64 theta = (tt - t_old) / dh;
                     if (!hitting_end && theta > 1.0 + 1e-12) break;
                     const f64 clamped = max(0.0, min(1.0, theta));
-                    if (abs(clamped - 1.0) < 1e-15 || (hitting_end && next_span_idx + 1 == nspan)) {
+                    if (abs(clamped - 1.0) < 1e-15 ||
+                        (hitting_end && next_span_idx + 1 == nspan)) {
                         sol.t.push_back(tt);
                         append_row(y_rows, ArrayRef<f64>(y_new.data(), d));
                     } else {
                         bs23::hermite_interp(clamped, dir, trial_h, ArrayRef<f64>(y.data(), d),
-                                             ArrayRef<f64>(y_new.data(), d), ArrayRef<f64>(k1.data(), d),
-                                             ArrayRef<f64>(k4.data(), d), MutArrayRef<f64>(yint.data(), d));
+                                             ArrayRef<f64>(y_new.data(), d),
+                                             ArrayRef<f64>(k1.data(), d),
+                                             ArrayRef<f64>(k4.data(), d),
+                                             MutArrayRef<f64>(yint.data(), d));
                         sol.t.push_back(tt);
                         append_row(y_rows, ArrayRef<f64>(yint.data(), d));
                     }
@@ -603,8 +577,9 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
                 for (i32 r = 1; r < refine; ++r) {
                     const f64 theta = as<f64>(r) / as<f64>(refine);
                     bs23::hermite_interp(theta, dir, trial_h, ArrayRef<f64>(y.data(), d),
-                                         ArrayRef<f64>(y_new.data(), d), ArrayRef<f64>(k1.data(), d),
-                                         ArrayRef<f64>(k4.data(), d), MutArrayRef<f64>(yint.data(), d));
+                                         ArrayRef<f64>(y_new.data(), d),
+                                         ArrayRef<f64>(k1.data(), d), ArrayRef<f64>(k4.data(), d),
+                                         MutArrayRef<f64>(yint.data(), d));
                     sol.t.push_back(t_old + dh * theta);
                     append_row(y_rows, ArrayRef<f64>(yint.data(), d));
                 }
@@ -617,7 +592,7 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
 
             t = t_new;
             swap(y, y_new);
-            swap(k1, k4); // FSAL
+            swap(k1, k4);
             failed_in_a_row = 0;
 
             f64 fac = (err_norm < 1e-300) ? 5.0 : (0.9 * pow(1.0 / err_norm, 1.0 / 3.0));
@@ -630,19 +605,16 @@ Solution ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& 
             fac = max(0.1, min(0.5, fac));
             h = trial_h * fac;
             if (failed_in_a_row > max_fail) {
-                sol.status = Status::TooManyFailures;
-                return sol;
+                return ErrorCode::NotConverged;
             }
             if ((t + dir * h) == t || h <= max(1e-300, abs(t) * 1e-15)) {
-                sol.status = Status::StepUnderflow;
-                return sol;
+                return ErrorCode::NotConverged;
             }
         }
     }
 
     if (dir > 0.0 ? (t < tf) : (t > tf)) {
-        sol.status = Status::TooManySteps;
-        return sol;
+        return ErrorCode::NotConverged;
     }
 
     finalize_colmajor(y_rows, sol.t.size(), d, sol.y_colmajor);
