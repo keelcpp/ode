@@ -35,25 +35,25 @@ struct Options {
 
 /// Result of a successful ODE integration.
 struct Solution {
-    Array<f64> t;          ///< Time points, length m.
-    Array<f64> y_colmajor; ///< States in column-major layout (m x d): entry (step, comp) at comp * m + step.
-    usize dim = 0;         ///< State dimension d.
+    Array<f64> t;      ///< Time points, length m.
+    Array<f64> y;      ///< States in column-major layout (m x d): entry (step, comp) at comp * m + step.
+    usize dim = 0;     ///< State dimension d.
     usize num_steps = 0;
     usize num_failed_steps = 0;
     usize num_fevals = 0;
 
     Solution() noexcept = default;
-    explicit Solution(Allocator* alloc) noexcept : t(alloc), y_colmajor(alloc) {}
+    explicit Solution(Allocator* alloc) noexcept : t(alloc), y(alloc) {}
 
     [[nodiscard]] usize num_points() const noexcept { return t.size(); }
 
     [[nodiscard]] MatRef<f64> y_view() const noexcept KEEL_LIFETIMEBOUND {
-        return MatRef<f64>(y_colmajor.as_ref(), t.size(), dim);
+        return MatRef<f64>(y.as_ref(), t.size(), dim);
     }
 
     [[nodiscard]] f64 at(usize step, usize comp) const noexcept {
         KEEL_BOUNDS_ASSERT(step < t.size() && comp < dim);
-        return y_colmajor[comp * t.size() + step];
+        return y[comp * t.size() + step];
     }
 };
 

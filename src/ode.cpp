@@ -448,7 +448,7 @@ Result<Solution> ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
         return ErrorCode::NotConverged;
     }
 
-    finalize_colmajor(y_rows, sol.t.size(), d, sol.y_colmajor);
+    finalize_colmajor(y_rows, sol.t.size(), d, sol.y);
     return sol;
 }
 
@@ -622,7 +622,7 @@ Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
         return ErrorCode::NotConverged;
     }
 
-    finalize_colmajor(y_rows, sol.t.size(), d, sol.y_colmajor);
+    finalize_colmajor(y_rows, sol.t.size(), d, sol.y);
     return sol;
 }
 

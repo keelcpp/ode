@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(keel_ode VERSION 1.0.0 LANGUAGES CXX)
+project(keel_ode VERSION 1.1.0 LANGUAGES CXX)
 
 option(KEEL_ODE_NO_EXCEPTIONS_RTTI "Compile keel_ode without C++ exceptions and RTTI" OFF)
 option(KEEL_ODE_BUILD_TESTS "Build keel_ode unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
@@ -18,7 +18,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        9e165f4b9004d8b46dd15a683b9b7d192bcc7843
+        GIT_TAG        6c96ea217ed15efa7fba91b1ac893c680415b7ef
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -94,7 +94,7 @@ configure_package_config_file(
 write_basic_package_version_file(
     "${CMAKE_CURRENT_BINARY_DIR}/keel_odeConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMinorVersion
+    COMPATIBILITY SameMajorVersion
 )
 install(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/keel_odeConfig.cmake"

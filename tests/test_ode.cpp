@@ -231,8 +231,8 @@ void dump_reference() {
 
     auto s45_vdp = keel::ode::ode45(vdp, t_vdp, y0_vdp, opts).value();
     auto s23_vdp = keel::ode::ode23(vdp, t_vdp, y0_vdp, opts).value();
-    dump_f64_array("ode45_vdp", s45_vdp.y_colmajor.as_ref());
-    dump_f64_array("ode23_vdp", s23_vdp.y_colmajor.as_ref());
+    dump_f64_array("ode45_vdp", s45_vdp.y.as_ref());
+    dump_f64_array("ode23_vdp", s23_vdp.y.as_ref());
 
     auto lv = [](keel::f64 /*t*/, keel::ArrayRef<keel::f64> y,
                  keel::MutArrayRef<keel::f64> dy) -> bool {
@@ -244,8 +244,8 @@ void dump_reference() {
     const keel::f64 y0_lv[2] = {10.0, 5.0};
     auto s45_lv = keel::ode::ode45(lv, t_lv, y0_lv, opts).value();
     auto s23_lv = keel::ode::ode23(lv, t_lv, y0_lv, opts).value();
-    dump_f64_array("ode45_lv", s45_lv.y_colmajor.as_ref());
-    dump_f64_array("ode23_lv", s23_lv.y_colmajor.as_ref());
+    dump_f64_array("ode45_lv", s45_lv.y.as_ref());
+    dump_f64_array("ode23_lv", s23_lv.y.as_ref());
 
     auto nonaut = [](keel::f64 t, keel::ArrayRef<keel::f64> y,
                      keel::MutArrayRef<keel::f64> dy) -> bool {
@@ -256,8 +256,8 @@ void dump_reference() {
     const keel::f64 y0_bk[1] = {0.5};
     auto s45_bk = keel::ode::ode45(nonaut, t_bk, y0_bk, opts).value();
     auto s23_bk = keel::ode::ode23(nonaut, t_bk, y0_bk, opts).value();
-    dump_f64_array("ode45_back", s45_bk.y_colmajor.as_ref());
-    dump_f64_array("ode23_back", s23_bk.y_colmajor.as_ref());
+    dump_f64_array("ode45_back", s45_bk.y.as_ref());
+    dump_f64_array("ode23_back", s23_bk.y.as_ref());
 }
 
 } // namespace
