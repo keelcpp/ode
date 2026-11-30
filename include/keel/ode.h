@@ -42,11 +42,12 @@ struct Solution {
     usize num_failed_steps = 0;
     usize num_fevals = 0;
 
-    explicit Solution(Allocator* alloc = nullptr) noexcept : t(alloc), y_colmajor(alloc) {}
+    Solution() noexcept = default;
+    explicit Solution(Allocator* alloc) noexcept : t(alloc), y_colmajor(alloc) {}
 
     [[nodiscard]] usize num_points() const noexcept { return t.size(); }
 
-    [[nodiscard]] MatRef<f64> y_view() const noexcept {
+    [[nodiscard]] MatRef<f64> y_view() const noexcept KEEL_LIFETIMEBOUND {
         return MatRef<f64>(y_colmajor.as_ref(), t.size(), dim);
     }
 
