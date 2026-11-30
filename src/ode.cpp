@@ -38,6 +38,9 @@ Error validate_inputs(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Op
     if (!is_finite(opts.rel_tol) || !(opts.rel_tol > 0.0)) return ErrorCode::InvalidArgument;
     if (is_nan(opts.max_step) || !(opts.max_step > 0.0)) return ErrorCode::InvalidArgument;
     if (!is_finite(opts.initial_step) || opts.initial_step < 0.0) return ErrorCode::InvalidArgument;
+    if (opts.refine < 0 || opts.max_steps <= 0 || opts.max_consecutive_failures <= 0) {
+        return ErrorCode::InvalidArgument;
+    }
     if (!opts.abs_tol.empty() && opts.abs_tol.size() != 1 && opts.abs_tol.size() != d) {
         return ErrorCode::InvalidArgument;
     }
@@ -254,7 +257,8 @@ Result<Solution> ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
     f64 dir = 1.0;
     KEEL_TRY(validate_inputs(rhs, tspan, y0, opts, dir));
 
-    Solution sol{Array<f64>(alloc), Array<f64>(alloc), y0.size(), 0, 0, 0};
+    Solution sol(alloc);
+    sol.dim = y0.size();
 
     const usize nspan = tspan.size();
     const f64 t0 = tspan[0];
@@ -457,7 +461,8 @@ Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
     f64 dir = 1.0;
     KEEL_TRY(validate_inputs(rhs, tspan, y0, opts, dir));
 
-    Solution sol{Array<f64>(alloc), Array<f64>(alloc), y0.size(), 0, 0, 0};
+    Solution sol(alloc);
+    sol.dim = y0.size();
 
     const usize nspan = tspan.size();
     const f64 t0 = tspan[0];

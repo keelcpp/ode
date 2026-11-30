@@ -42,6 +42,8 @@ struct Solution {
     usize num_failed_steps = 0;
     usize num_fevals = 0;
 
+    explicit Solution(Allocator* alloc = nullptr) noexcept : t(alloc), y_colmajor(alloc) {}
+
     [[nodiscard]] usize num_points() const noexcept { return t.size(); }
 
     [[nodiscard]] MatRef<f64> y_view() const noexcept {
@@ -56,12 +58,12 @@ struct Solution {
 
 /// Explicit Dormand-Prince 5(4) adaptive Runge-Kutta integrator with FSAL
 /// and Shampine's free 4th-order dense output.
-Result<Solution> ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& opts = {},
-                       Allocator* alloc = nullptr);
+[[nodiscard]] Result<Solution> ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0,
+                                     const Options& opts = {}, Allocator* alloc = nullptr);
 
 /// Explicit Bogacki-Shampine 3(2) adaptive Runge-Kutta integrator with FSAL
 /// and cubic Hermite dense output.
-Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const Options& opts = {},
-                       Allocator* alloc = nullptr);
+[[nodiscard]] Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0,
+                                     const Options& opts = {}, Allocator* alloc = nullptr);
 
 } // namespace keel::ode

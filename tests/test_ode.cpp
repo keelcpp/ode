@@ -187,6 +187,18 @@ void test_errors_and_edge_cases() {
               keel::ErrorCode::InvalidArgument,
           "neg rel_tol");
 
+    keel::ode::Options neg_refine;
+    neg_refine.refine = -1;
+    check(keel::ode::ode45(ok_rhs, good_span, y0, neg_refine).error() ==
+              keel::ErrorCode::InvalidArgument,
+          "neg refine");
+
+    keel::ode::Options zero_steps;
+    zero_steps.max_steps = 0;
+    check(keel::ode::ode45(ok_rhs, good_span, y0, zero_steps).error() ==
+              keel::ErrorCode::InvalidArgument,
+          "zero max_steps");
+
     keel::ode::Options step_opts;
     step_opts.max_steps = 1;
     step_opts.max_step = 0.01;
