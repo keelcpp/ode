@@ -87,19 +87,19 @@ void finalize_colmajor(const Array<f64>& rows_buf, usize m, usize d, Array<f64>&
 
     const usize d = y.size();
     const f64 df = as<f64>(d);
-    const f64 span_len = abs(tf - t0);
+    const f64 span_len = keel::abs(tf - t0);
 
     f64 d0 = 0.0;
     f64 d1 = 0.0;
     for (usize i = 0; i < d; ++i) {
-        const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * abs(y[i]);
+        const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * keel::abs(y[i]);
         const f64 r0 = y[i] / sc;
         const f64 r1 = k1[i] / sc;
         d0 += r0 * r0;
         d1 += r1 * r1;
     }
-    d0 = sqrt(d0 / df);
-    d1 = sqrt(d1 / df);
+    d0 = keel::sqrt(d0 / df);
+    d1 = keel::sqrt(d1 / df);
     f64 h0 = (!is_finite(d0) || !is_finite(d1) || d0 < 1e-5 || d1 < 1e-5) ? 1e-6 : (0.01 * d0 / d1);
     h0 = min(h0, span_len);
     if (!(h0 > 0.0) || !is_finite(h0)) h0 = max(1e-6, span_len * 1e-3);
@@ -114,15 +114,15 @@ void finalize_colmajor(const Array<f64>& rows_buf, usize m, usize d, Array<f64>&
 
     f64 d2 = 0.0;
     for (usize i = 0; i < d; ++i) {
-        const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * abs(y[i]);
+        const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * keel::abs(y[i]);
         const f64 diff = (k2_trial[i] - k1[i]) / sc;
         d2 += diff * diff;
     }
-    d2 = sqrt(d2 / df) / h0;
+    d2 = keel::sqrt(d2 / df) / h0;
 
     const f64 max_d12 = max(d1, d2);
     const f64 h1 =
-        (!is_finite(max_d12) || max_d12 < 1e-15) ? max(1e-6, h0 * 1e-3) : pow(0.01 / max_d12, order_exp);
+        (!is_finite(max_d12) || max_d12 < 1e-15) ? max(1e-6, h0 * 1e-3) : keel::pow(0.01 / max_d12, order_exp);
 
     h = min(min(100.0 * h0, h1), min(opts.max_step, span_len));
     if (!(h > 0.0) || !is_finite(h)) {
@@ -371,13 +371,13 @@ Result<Solution> ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
 
         f64 err_norm = 0.0;
         for (usize i = 0; i < d; ++i) {
-            const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * max(abs(y[i]), abs(y_new[i]));
+            const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * max(keel::abs(y[i]), keel::abs(y_new[i]));
             const f64 er = dh * (dp5::kE1 * k1[i] + dp5::kE3 * k3[i] + dp5::kE4 * k4[i] +
                                  dp5::kE5 * k5[i] + dp5::kE6 * k6[i] + dp5::kE7 * k7[i]);
             const f64 r = er / sc;
             err_norm += r * r;
         }
-        err_norm = sqrt(err_norm / df);
+        err_norm = keel::sqrt(err_norm / df);
 
         if (is_finite(err_norm) && err_norm <= 1.0) {
             ++sol.num_steps;
@@ -390,7 +390,7 @@ Result<Solution> ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
                     const f64 theta = (tt - t_old) / dh;
                     if (!hitting_end && theta > 1.0 + 1e-12) break;
                     const f64 clamped = max(0.0, min(1.0, theta));
-                    if (abs(clamped - 1.0) < 1e-15 ||
+                    if (keel::abs(clamped - 1.0) < 1e-15 ||
                         (hitting_end && next_span_idx + 1 == nspan)) {
                         sol.t.push_back(tt);
                         append_row(y_rows, ArrayRef<f64>(y_new.data(), d));
@@ -428,19 +428,19 @@ Result<Solution> ode45(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
             swap(k1, k7);
             failed_in_a_row = 0;
 
-            f64 fac = (err_norm < 1e-300) ? 5.0 : (0.9 * pow(1.0 / err_norm, 1.0 / 5.0));
+            f64 fac = (err_norm < 1e-300) ? 5.0 : (0.9 * keel::pow(1.0 / err_norm, 1.0 / 5.0));
             fac = min(5.0, max(0.2, fac));
             h = min(trial_h * fac, opts.max_step);
         } else {
             ++sol.num_failed_steps;
             ++failed_in_a_row;
-            f64 fac = is_finite(err_norm) ? (0.9 * pow(1.0 / err_norm, 1.0 / 5.0)) : 0.1;
+            f64 fac = is_finite(err_norm) ? (0.9 * keel::pow(1.0 / err_norm, 1.0 / 5.0)) : 0.1;
             fac = max(0.1, min(0.5, fac));
             h = trial_h * fac;
             if (failed_in_a_row > max_fail) {
                 return ErrorCode::NotConverged;
             }
-            if ((t + dir * h) == t || h <= max(1e-300, abs(t) * 1e-15)) {
+            if ((t + dir * h) == t || h <= max(1e-300, keel::abs(t) * 1e-15)) {
                 return ErrorCode::NotConverged;
             }
         }
@@ -546,13 +546,13 @@ Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
 
         f64 err_norm = 0.0;
         for (usize i = 0; i < d; ++i) {
-            const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * max(abs(y[i]), abs(y_new[i]));
+            const f64 sc = atol_at(opts.abs_tol, i) + opts.rel_tol * max(keel::abs(y[i]), keel::abs(y_new[i]));
             const f64 er =
                 dh * (bs23::kE1 * k1[i] + bs23::kE2 * k2[i] + bs23::kE3 * k3[i] + bs23::kE4 * k4[i]);
             const f64 r = er / sc;
             err_norm += r * r;
         }
-        err_norm = sqrt(err_norm / df);
+        err_norm = keel::sqrt(err_norm / df);
 
         if (is_finite(err_norm) && err_norm <= 1.0) {
             ++sol.num_steps;
@@ -565,7 +565,7 @@ Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
                     const f64 theta = (tt - t_old) / dh;
                     if (!hitting_end && theta > 1.0 + 1e-12) break;
                     const f64 clamped = max(0.0, min(1.0, theta));
-                    if (abs(clamped - 1.0) < 1e-15 ||
+                    if (keel::abs(clamped - 1.0) < 1e-15 ||
                         (hitting_end && next_span_idx + 1 == nspan)) {
                         sol.t.push_back(tt);
                         append_row(y_rows, ArrayRef<f64>(y_new.data(), d));
@@ -602,19 +602,19 @@ Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
             swap(k1, k4);
             failed_in_a_row = 0;
 
-            f64 fac = (err_norm < 1e-300) ? 5.0 : (0.9 * pow(1.0 / err_norm, 1.0 / 3.0));
+            f64 fac = (err_norm < 1e-300) ? 5.0 : (0.9 * keel::pow(1.0 / err_norm, 1.0 / 3.0));
             fac = min(5.0, max(0.2, fac));
             h = min(trial_h * fac, opts.max_step);
         } else {
             ++sol.num_failed_steps;
             ++failed_in_a_row;
-            f64 fac = is_finite(err_norm) ? (0.9 * pow(1.0 / err_norm, 1.0 / 3.0)) : 0.1;
+            f64 fac = is_finite(err_norm) ? (0.9 * keel::pow(1.0 / err_norm, 1.0 / 3.0)) : 0.1;
             fac = max(0.1, min(0.5, fac));
             h = trial_h * fac;
             if (failed_in_a_row > max_fail) {
                 return ErrorCode::NotConverged;
             }
-            if ((t + dir * h) == t || h <= max(1e-300, abs(t) * 1e-15)) {
+            if ((t + dir * h) == t || h <= max(1e-300, keel::abs(t) * 1e-15)) {
                 return ErrorCode::NotConverged;
             }
         }
