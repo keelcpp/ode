@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
-project(keel_ode VERSION 1.1.0 LANGUAGES CXX)
+project(stem_ode VERSION 1.1.0 LANGUAGES CXX)
 
-option(KEEL_ODE_NO_EXCEPTIONS_RTTI "Compile keel_ode without C++ exceptions and RTTI" OFF)
-option(KEEL_ODE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in keel_ode" ${PROJECT_IS_TOP_LEVEL})
-option(KEEL_ODE_BUILD_TESTS "Build keel_ode unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_ODE_NO_EXCEPTIONS_RTTI "Compile stem_ode without C++ exceptions and RTTI" OFF)
+option(STEM_ODE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in stem_ode" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_ODE_BUILD_TESTS "Build stem_ode unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
 
 if(NOT TARGET keel::keel)
     find_package(keel QUIET CONFIG)
@@ -12,103 +12,106 @@ if(NOT TARGET keel::keel)
     include(FetchContent)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
         set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../keel" CACHE PATH "Local keel checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel" CACHE PATH "Local keel checkout")
     endif()
-    if(KEEL_ODE_NO_EXCEPTIONS_RTTI)
+    if(STEM_ODE_NO_EXCEPTIONS_RTTI)
         set(KEEL_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        befcdeb5e42861791535c3a22948cf14f3b50241
+        GIT_TAG        4d7151744f7963edfaf5bb50a701efac344f769e
     )
     FetchContent_MakeAvailable(keel)
 endif()
 
-add_library(keel_ode STATIC
+add_library(stem_ode STATIC
     src/ode.cpp
 )
-add_library(keel::ode ALIAS keel_ode)
+add_library(stem::ode ALIAS stem_ode)
 
-target_link_libraries(keel_ode PUBLIC keel::keel)
+target_link_libraries(stem_ode PUBLIC keel::keel)
 
-target_compile_features(keel_ode PUBLIC cxx_std_20)
-set_target_properties(keel_ode PROPERTIES
+target_compile_features(stem_ode PUBLIC cxx_std_20)
+set_target_properties(stem_ode PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
 )
 
-target_include_directories(keel_ode PUBLIC
+target_include_directories(stem_ode PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
 
 if(MSVC)
-    if(KEEL_ODE_NO_EXCEPTIONS_RTTI)
+    if(STEM_ODE_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-        target_compile_options(keel_ode PUBLIC /EHs-c- /GR-)
-        target_compile_definitions(keel_ode PUBLIC _HAS_EXCEPTIONS=0)
+        target_compile_options(stem_ode PUBLIC /EHs-c- /GR-)
+        target_compile_definitions(stem_ode PUBLIC _HAS_EXCEPTIONS=0)
     endif()
 else()
-    if(KEEL_ODE_NO_EXCEPTIONS_RTTI)
-        target_compile_options(keel_ode PUBLIC -fno-exceptions -fno-rtti)
+    if(STEM_ODE_NO_EXCEPTIONS_RTTI)
+        target_compile_options(stem_ode PUBLIC -fno-exceptions -fno-rtti)
     endif()
 endif()
 
-if(KEEL_ODE_BUILD_TESTS)
+if(STEM_ODE_BUILD_TESTS)
     enable_testing()
 endif()
 
-keel_enforce_guidelines(keel_ode
+keel_enforce_guidelines(stem_ode
     SCOPE ALL
     BAN_STL ON
     BAN_RAW_INTS ALL
     BAN_RAW_FLOATS ALL
     BAN_ARITHMETIC_STATIC_CAST ALL
     ALLOW_STDEXCEPT OFF
+    ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
     HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
     SCAN_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    STANDALONE_HEADERS ${KEEL_ODE_BUILD_TESTS}
+    STANDALONE_HEADERS ${STEM_ODE_BUILD_TESTS}
     TEST_NAME test_guidelines_headers
     WARNINGS ON
-    WARNINGS_AS_ERRORS ${KEEL_ODE_WARNINGS_AS_ERRORS}
+    WARNINGS_AS_ERRORS ${STEM_ODE_WARNINGS_AS_ERRORS}
 )
 
 include(CMakePackageConfigHelpers)
-install(TARGETS keel_ode EXPORT keel_odeTargets
+install(TARGETS stem_ode EXPORT stem_odeTargets
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin
 )
-install(DIRECTORY include/keel DESTINATION include)
-install(EXPORT keel_odeTargets
-    FILE keel_odeTargets.cmake
-    NAMESPACE keel::
-    DESTINATION lib/cmake/keel_ode
+install(DIRECTORY include/stem DESTINATION include)
+install(EXPORT stem_odeTargets
+    FILE stem_odeTargets.cmake
+    NAMESPACE stem::
+    DESTINATION lib/cmake/stem_ode
 )
 configure_package_config_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/keel_odeConfig.cmake.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_odeConfig.cmake"
-    INSTALL_DESTINATION lib/cmake/keel_ode
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stem_odeConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_odeConfig.cmake"
+    INSTALL_DESTINATION lib/cmake/stem_ode
 )
 write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_odeConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_odeConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMajorVersion
 )
 install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_odeConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_odeConfigVersion.cmake"
-    DESTINATION lib/cmake/keel_ode
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_odeConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_odeConfigVersion.cmake"
+    DESTINATION lib/cmake/stem_ode
 )
 
-if(KEEL_ODE_BUILD_TESTS)
+if(STEM_ODE_BUILD_TESTS)
     enable_testing()
 
     add_executable(test_ode tests/test_ode.cpp)
-    target_link_libraries(test_ode PRIVATE keel::ode)
+    target_link_libraries(test_ode PRIVATE stem::ode)
     keel_enforce_guidelines(test_ode
         SCOPE ALL
         BAN_STL ON
@@ -116,8 +119,9 @@ if(KEEL_ODE_BUILD_TESTS)
         BAN_RAW_FLOATS ALL
         BAN_ARITHMETIC_STATIC_CAST ALL
         ALLOW_STDEXCEPT OFF
+        ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
         WARNINGS ON
-        WARNINGS_AS_ERRORS ${KEEL_ODE_WARNINGS_AS_ERRORS}
+        WARNINGS_AS_ERRORS ${STEM_ODE_WARNINGS_AS_ERRORS}
     )
     add_test(NAME test_ode COMMAND test_ode)
 

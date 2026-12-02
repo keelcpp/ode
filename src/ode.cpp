@@ -1,8 +1,10 @@
-#include "keel/ode.h"
+#include "stem/ode.h"
 
 #include "keel/arena.h"
 
-namespace keel::ode {
+using namespace keel;
+
+namespace stem::ode {
 
 namespace {
 
@@ -626,4 +628,4 @@ Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0, const O
     return sol;
 }
 
-} // namespace keel::ode
+} // namespace stem::ode

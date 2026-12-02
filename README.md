@@ -1,11 +1,11 @@
-# keel::ode
+# stem::ode
 
 Zero-STL C++20 explicit adaptive Runge-Kutta ODE solvers built on [`keel`](https://github.com/keelcpp/keel).
 
 ## Features
 
-- **`keel::ode::ode45`** — Dormand–Prince 5(4) with FSAL and Shampine's free 4th-order dense output
-- **`keel::ode::ode23`** — Bogacki–Shampine 3(2) with FSAL and cubic Hermite dense output
+- **`stem::ode::ode45`** — Dormand–Prince 5(4) with FSAL and Shampine's free 4th-order dense output
+- **`stem::ode::ode23`** — Bogacki–Shampine 3(2) with FSAL and cubic Hermite dense output
 - Hairer–Nørsett–Wanner automatic initial step-size selection
 - Forward and backward integration (`tf < t0`)
 - Explicit output time grids (`tspan.size() > 2`) via dense output and configurable `refine` factor
@@ -17,7 +17,7 @@ Zero-STL C++20 explicit adaptive Runge-Kutta ODE solvers built on [`keel`](https
 ## Usage
 
 ```cpp
-#include <keel/ode.h>
+#include <stem/ode.h>
 
 // Solve y' = -y, y(0) = 1 on [0, 5]
 keel::f64 tspan[2] = {0.0, 5.0};
@@ -28,7 +28,7 @@ auto rhs = [](keel::f64 /*t*/, keel::ArrayRef<keel::f64> y, keel::MutArrayRef<ke
     return true;
 };
 
-keel::ode::Solution sol = keel::ode::ode45(rhs, tspan, y0);
+stem::ode::Solution sol = stem::ode::ode45(rhs, tspan, y0);
 ```
 
 ## Build & Test
@@ -42,7 +42,7 @@ ctest --test-dir build --output-on-failure
 `-fno-exceptions -fno-rtti` build:
 
 ```bash
-cmake -S . -B build-noeh -DCMAKE_BUILD_TYPE=Release -DKEEL_ODE_NO_EXCEPTIONS_RTTI=ON
+cmake -S . -B build-noeh -DCMAKE_BUILD_TYPE=Release -DSTEM_ODE_NO_EXCEPTIONS_RTTI=ON
 cmake --build build-noeh -j
 ctest --test-dir build-noeh --output-on-failure
 ```

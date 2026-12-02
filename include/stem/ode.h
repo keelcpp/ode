@@ -10,7 +10,19 @@
 #include "keel/ref.h"
 #include "keel/result.h"
 
-namespace keel::ode {
+namespace stem::ode {
+
+using keel::Allocator;
+using keel::Array;
+using keel::ArrayRef;
+using keel::f64;
+using keel::FunctionRef;
+using keel::i32;
+using keel::Limits;
+using keel::MatRef;
+using keel::MutArrayRef;
+using keel::Result;
+using keel::usize;
 
 /// RHS callback signature: evaluate dy/dt = f(t, y).
 /// `y` and `dydt` both have length `y0.size()`.
@@ -67,4 +79,4 @@ struct Solution {
 [[nodiscard]] Result<Solution> ode23(RhsFn rhs, ArrayRef<f64> tspan, ArrayRef<f64> y0,
                                      const Options& opts = {}, Allocator* alloc = nullptr);
 
-} // namespace keel::ode
+} // namespace stem::ode
